@@ -1,82 +1,40 @@
-// Basic ml5 HandPose example: webcam + a dot on every tracked hand keypoint.
-
 let bodyPose;    // the ml5 model
 let video;       // webcam
 let poses = [];  // latest results: one object per detected hand
 let connections;
 let pg;
 
-let indexX;
-let indexY;
-let thumbX;
-let thumbY;
-
 let letterCounter = 0;
-
-const LETTERS = {
-    // A: [[6, 5], [6, 12], [12, 16], [5, 11], [11, 15], [12, 11]],
-    A:[[6, 5], [6, 10], [10, 16], [5, 9], [9, 15], [10, 9]],
-    //B:[[5, 9],[9,15], [15, 16], [16, 14], [14, 12], [12, 9],[12, 10],[10, 6],[6, 5] ],
-    B:[[9, 12],[12,10], [10, 6], [6, 5], [5, 9], [9, 15],[15, 16],[16, 14],[14, 12] ],
-    C:[[10, 5], [9, 15], [15, 16], [5, 9]],
-    D:[[15, 5],[5, 8], [8, 10], [10, 16], [16, 15]],
-    E:[[9, 4],[9,11],[11, 10], [11, 15], [15, 16]],
-    F:[[9, 4],[9,11],[11, 10], [11, 15]],
-    G:[[5, 6], [5, 9], [9, 15], [16, 12], [15, 16],[11, 12]],
-    H: [[6, 10], [10, 16], [5, 9], [9, 15], [10, 9]],
-    I: [[0, 16]],
-    J: [[13, 15], [15, 16], [16, 6]],
-    K:[[0, 11], [11, 15], [11, 16],[11, 8] ],
-    L:[[0, 15], [15, 16]],
-    M:[[15, 7], [7, 5], [5, 11], [11, 12], [12, 6],[6, 8],[8, 16]],
-    N:[[15, 5], [5, 16], [16, 8]],
-    O:[[9, 10], [10, 16], [16, 15],[15, 9]],
-    P: [[5, 11], [11, 15,], [5, 6], [6, 10], [12,10], [12,11]],
-    Q:[[9, 10], [10, 16], [16, 15],[15, 9],[11,16]],
-    R: [[5, 9], [9,15], [5, 6], [6, 10], [10, 12], [12,11], [12,14],[14,16]],
-    S: [[6, 5], [8, 6], [5, 9], [9, 11],[11, 12],[12, 14], [14,16], [16,15], [15, 13]],
-    T: [[9, 5],[8, 5] ,[5, 15]],
-    U: [[7, 15], [15, 16], [16, 8]],
-    V: [[9, 15], [15, 10]],
-    W: [[9, 15], [15, 0], [0, 16], [16,10]],
-    X: [[9, 11], [11, 14],[14, 16],[10, 12],[12, 13],[13, 15]],
-    Y: [[7, 12], [8, 12], [12, 16]],
-    Z: [[9, 10], [10, 15], [15, 16]]
-};
-
-
-function segmentsToStrokes(segs) {
-    const used = new Array(segs.length).fill(false);
-    const touches = (s, p) => s[0] === p || s[1] === p;
-    const unusedAt = p => segs.filter((s, i) => !used[i] && touches(s, p)).length;
-    const strokes = [];
-
-    while (used.includes(false)) {
-        const pts = [];
-        segs.forEach((s, i) => { if (!used[i]) pts.push(s[0], s[1]); });
-        const start = pts.find(p => unusedAt(p) === 1) ?? pts[0];
-
-        const stroke = [start];
-        let cur = start;
-        let i;
-        while ((i = segs.findIndex((s, k) => !used[k] && touches(s, cur))) !== -1) {
-            used[i] = true;
-            cur = segs[i][0] === cur ? segs[i][1] : segs[i][0];
-            stroke.push(cur);
-        }
-        strokes.push(stroke);
-    }
-    return strokes;
-}
 
 const LINES = 0;
 const CURVED = 1;
 const ELLIPSE = 2;
+const SCAVENGER = 3;
 
 let LETTER_MODE = LINES;
 
+// SCAVENGER SETTINGS
+const CONNECTOR_RADIUS = 25;
+const CONNECTOR_NECK = 20;          // neck for distances up to FAR_START
+const CONNECTOR_NECK_FAR = 40;      // neck once the distance reaches FAR_END
+const CONNECTOR_FAR_START = 200;    // distance (px) where the neck starts to widen
+const CONNECTOR_FAR_END = 400;      // distance (px) where it reaches NECK_FAR
+
+// Skeleton (letter -> segments) used by each mode. A mode's set only needs the letters
+// that differ: anything missing falls back to LETTERS.
+const SKELETONS = {
+    [LINES]:     LETTERS,
+    [CURVED]:    LETTERS,
+    [ELLIPSE]:   LETTERS,
+    [SCAVENGER]: { ...LETTERS, ...SKELETON_SCAVENGER },
+};
+
+// Same structure, converted to continuous strokes once at load: STROKES[mode][letter]
 const STROKES = {};
-for (const k in LETTERS) STROKES[k] = segmentsToStrokes(LETTERS[k]);
+for (const mode in SKELETONS) {
+    STROKES[mode] = {};
+    for (const k in SKELETONS[mode]) STROKES[mode][k] = segmentsToStrokes(SKELETONS[mode][k]);
+}
 
 function preload() {
     // loads the hand tracking model (p5 waits for it before setup)
@@ -89,8 +47,8 @@ function preload() {
 }
 
 function setup() {
-    createCanvas(640, 480);
-    pg = createGraphics(width, height);
+    createCanvas(640*2, 480*2);
+    pg = createGraphics(640, 480);
     pg.strokeCap(ROUND);
 
     video = createCapture(VIDEO);
@@ -103,19 +61,19 @@ function setup() {
 }
 
 function draw() {
-    background(100);
+    background(240);
     push();
         translate(width, 0);
         scale(-1, 1);
-   image(video, 0, 0, width, height);
+   image(video, 0, 0, width/3, height/3);
     pop();
 
     //showConnections();
-    showBodyPoints();
+    // showBodyPoints();
 
     pg.clear();   // the letter layer is redrawn every frame
 
-    // if(frameCount % 240 == 0){
+    // if(frameCount % 320 == 0){
     //     letterCounter = (letterCounter + 1) % Object.keys(LETTERS).length;
     // }
 
@@ -125,13 +83,13 @@ function draw() {
         drawLetter(poses[0], Object.keys(LETTERS)[letterCounter]);
     }
 
-    image(pg, 0,0);
+    image(pg, 0,0, 640*2, 480*2);
 }
 
 
 function drawLetter(pose, letter) {
 
-    const connections = LETTERS[letter];
+    const connections = SKELETONS[LETTER_MODE][letter];
     if (!connections) return;
 
     // beginShape();
@@ -147,6 +105,9 @@ function drawLetter(pose, letter) {
             if(LETTER_MODE == ELLIPSE){
                 linesOfEllipse(p1.x, p1.y, p2.x, p2.y);
             }
+            if(LETTER_MODE == SCAVENGER){
+                drawScavenger(p1, p2);
+            }
 
         }
     }
@@ -155,6 +116,26 @@ function drawLetter(pose, letter) {
 
 
 
+// Connector shape between two keypoints: two circles joined by a smooth neck.
+function drawScavenger(p1, p2) {
+    const d = dist(p1.x, p1.y, p2.x, p2.y);
+    const neck = map(d, CONNECTOR_FAR_START, CONNECTOR_FAR_END, CONNECTOR_NECK, CONNECTOR_NECK_FAR, true);
+    // same ratios as the scavenger version, b = node diameter
+    const b = CONNECTOR_RADIUS * 2;
+    const cornerRadius = b * 0.32;    // rounding of the seam corners when nodes overlap
+    const blendDistance = b * 1.6;    // overlap depth over which the corner radius settles
+    const outline = computeNodeOutline(p1, CONNECTOR_RADIUS, p2, CONNECTOR_RADIUS,
+                                       neck, CONNECTOR_NECK, cornerRadius, 20, blendDistance);
+    if (outline.length === 0) return;
+
+    pg.push();
+    pg.noStroke();
+    pg.fill(255, 0, 0);
+    pg.beginShape();
+    for (const p of outline) pg.vertex(p.x, p.y);
+    pg.endShape(CLOSE);
+    pg.pop();
+}
 function linesOfEllipse(x1, y1, x2, y2) {
     let startX = x1;
     let startY = y1;
@@ -176,25 +157,8 @@ function linesOfEllipse(x1, y1, x2, y2) {
     }
     pg.pop();
 }
-
-// Saves three separate PNGs: the camera image (mirrored like on screen),
-// the letter layer (pg, transparent), and the full composited canvas.
-function saveFrame() {
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-
-    const cam = createGraphics(width, height);
-    cam.translate(width, 0);
-    cam.scale(-1, 1);
-    cam.image(video, 0, 0, width, height);
-    save(cam, `camera_${stamp}.png`);
-    cam.remove();
-
-    save(pg, `letter_${stamp}.png`);
-    saveCanvas(`canvas_${stamp}`, 'png');
-}
-
 function drawCurvedStrokes(pose, letter) {
-    const strokes = STROKES[letter];
+    const strokes = STROKES[LETTER_MODE][letter];
     if (!strokes) return;
 
     const ok = i => pose.keypoints[i].confidence > 0.1;
@@ -243,6 +207,19 @@ function drawCurvedStrokes(pose, letter) {
     }
     pg.pop();
 }
+function saveFrame() {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+
+    const cam = createGraphics(width, height);
+    cam.translate(width, 0);
+    cam.scale(-1, 1);
+    cam.image(video, 0, 0, width, height);
+    save(cam, `camera_${stamp}.png`);
+    cam.remove();
+
+    save(pg, `letter_${stamp}.png`);
+    saveCanvas(`canvas_${stamp}`, 'png');
+}
 function showConnections() {
     // Draw the skeleton connections
     for (let i = 0; i < poses.length; i++) {
@@ -254,8 +231,8 @@ function showConnections() {
             let pointB = pose.keypoints[pointBIndex];
             // Only draw a line if both points are confident enough
             if (pointA.confidence > 0.1 && pointB.confidence > 0.1) {
-                stroke(255, 0, 0);
-                strokeWeight(2);
+                pg.stroke(255, 0, 0);
+                pg.strokeWeight(2);
                // line(pointA.x, pointA.y, pointB.x, pointB.y);
             }
         }
@@ -269,15 +246,24 @@ function showBodyPoints() {
             let keypoint = pose.keypoints[j];
             // Only draw a circle if the keypoint's confidence is bigger than 0.1
             if (keypoint.confidence > 0.1) {
-                fill(0, 255, 0);
-                noStroke();
-                circle(keypoint.x, keypoint.y, 10);
+                pg.fill(0, 255, 0);
+                pg.noStroke();
+                pg.circle(keypoint.x, keypoint.y, 10);
             }
         }
     }
 }
 function keyPressed() {
     if (keyCode === ENTER) { saveFrame(); return; }
+
+    // left / right arrow: previous / next letter mode (wraps around)
+    if (keyCode === LEFT_ARROW || keyCode === RIGHT_ARROW) {
+        const modeCount = Object.keys(SKELETONS).length;
+        const step = keyCode === RIGHT_ARROW ? 1 : -1;
+        LETTER_MODE = (LETTER_MODE + step + modeCount) % modeCount;
+        return;
+    }
+
     const k = key.toUpperCase();
     if (LETTERS[k]) {                                  // only A–Z that exist in LETTERS
         letterCounter = Object.keys(LETTERS).indexOf(k);
