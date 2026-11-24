@@ -15,6 +15,8 @@ const LINES = 0;
 const CURVED = 1;
 const ELLIPSE = 2;
 const SCAVENGER = 3;
+const RINGS = 4;
+const POINTS = 5;
 
 let LETTER_MODE = SCAVENGER;
 
@@ -52,6 +54,8 @@ const SKELETONS = {
     [CURVED]:    LETTERS,
     [ELLIPSE]:   LETTERS,
     [SCAVENGER]: { ...LETTERS, ...SKELETON_SCAVENGER },
+    [RINGS]:     LETTERS,
+    [POINTS]:     LETTERS,
 };
 
 // Same structure, converted to continuous strokes once at load: STROKES[mode][letter]
@@ -151,7 +155,10 @@ function draw() {
     image(wg, 0,0, width, height); // platzierte Buchstaben
     image(pg, 0,0, width, height); // live ebene (buchstaben)
 
-    print(DEBUG_MODE);
+    fill(0);
+    textSize(24);
+    // textAlign(LEFT, TOP);   // so text at y=0 isn't clipped off the top
+    text("DEV: " + DEBUG_MODE, width - 150, height - 10);
 }
 
 
@@ -175,6 +182,12 @@ function drawLetter(pose, letter) {
             }
             if(LETTER_MODE == SCAVENGER){
                 drawScavenger(p1, p2);
+            }
+            if(LETTER_MODE == RINGS){
+                lineOfRings(p1.x, p1.y, p2.x, p2.y);
+            }
+            if(LETTER_MODE == POINTS){
+                lineOfPoints(p1.x, p1.y, p2.x, p2.y);
             }
         }
     }
@@ -274,6 +287,40 @@ function drawCurvedStrokes(pose, letter) {
     }
     pg.pop();
 }
+function lineOfRings(x1, y1, x2, y2) {
+    const eSize = 30;
+    const count = dist(x1, y1, x2, y2) * 1.3 / eSize;
+
+    pg.push();
+    pg.noFill();
+    pg.strokeWeight(4);
+
+    for (let i = 0; i <= count; i++) {
+        const xPos = map(i, 0, count, x1, x2);
+        const yPos = map(i, 0, count, y1, y2);
+        pg.circle(xPos, yPos, eSize);
+    }
+    pg.pop();
+}
+
+function lineOfPoints(x1, y1, x2, y2) {
+    const eSize = 60;
+    const count = dist(x1, y1, x2, y2) * 1.3 / eSize;
+
+    pg.push();
+    pg.noStroke();
+
+    for (let i = 0; i <= count; i++) {
+        const xPos = map(i, 0, count, x1, x2);
+        const yPos = map(i, 0, count, y1, y2);
+        pg.fill(0, 255, 0);
+        pg.circle(xPos, yPos, eSize);
+        pg.fill(255);
+        pg.circle(xPos, yPos, eSize / 5);
+    }
+    pg.pop();
+}
+
 function saveFrame() {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 
@@ -285,7 +332,8 @@ function saveFrame() {
     cam.remove();
 
     save(pg, `letter_${stamp}.png`);
-    saveCanvas(`canvas_${stamp}`, 'png');
+    //save(wg, `word_${stamp}.png`);
+    //saveCanvas(`canvas_${stamp}`, 'png');
 }
 function showConnections() {
     // Draw the skeleton connections
@@ -401,10 +449,11 @@ function keyPressed() {
             return;
         }
 
-        if(keyCode === 32) { WORD_MODE = true;  resetWord(); return;} // SPACE
-        if (key === 's') { saveFrame(); return; }
+        if (keyCode === DOWN_ARROW) { saveFrame(); return; }
 
-        if (WORD_MODE) return; // This need to be ONLY in front of the letterselection to not overwritte
+        if(keyCode === 32) { WORD_MODE = true;  resetWord(); return;} // SPACE
+
+        if (WORD_MODE) return; // This need to be ONLY in front of the letter selection to not overwritte
 
         const k = key.toUpperCase();
         if (LETTERS[k]) {                                // only A–Z that exist in LETTERS
@@ -413,7 +462,6 @@ function keyPressed() {
             pg.clear();                                    // keep your old behaviour for other keys
         }
     }
-
 }
 function gotPoses(results) {
     // Save the output to the poses variable
