@@ -149,6 +149,10 @@ function draw() {
             const letter = currentLetter();
             if (letter) drawLetter(poses[0], letter);   // only draw when a mode gives us a letter
         }
+        if(bodyInScreen(poses[0])) {
+            fill(0,255,0,100);
+            rect(0,0,width,height);
+        }
     }
     pg.pop();
 
@@ -423,7 +427,7 @@ function resetWord(){
 }
 
 function bodyInScreen(pose) {
-    const m = 20;
+    const m = 40;
     const needed = [1, 15, 16];   // left eye, left ankle, right ankle
 
     return needed.every(i => {
