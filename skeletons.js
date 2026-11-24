@@ -31,7 +31,8 @@ const LETTERS = {
 
 const SKELETON_SCAVENGER = {
    // Hier kann man auch nur die definieren, die vom Standart LETTERS abweichen
-    A:[[6, 5], [6, 10], [10, 16], [5, 9], [9, 15], [10, 9]],
+    D:[[15, 5],[5, 8], [8, 14], [14, 15]],
+    G:[[5, 6], [5, 9], [9, 15],[15, 14], [14, 8], [11, 8]]
 };
 
 

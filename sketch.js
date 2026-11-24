@@ -3,15 +3,40 @@ let video;       // webcam
 let poses = [];  // latest results: one object per detected hand
 let connections;
 let pg;
+let wg; //  Wort Ebene
 
-let letterCounter = 0;
+let letterCounter = -1;   // -1 = no letter selected (0 would mean "A")
+
+// pg and wg are drawn at 640x480 * LAYER_SCALE for sharper letters; keypoints stay in 640x480
+// space, pg.scale(LAYER_SCALE) in draw() maps them (and all sizes) onto the bigger layer
+const LAYER_SCALE = 2;
 
 const LINES = 0;
 const CURVED = 1;
 const ELLIPSE = 2;
 const SCAVENGER = 3;
 
-let LETTER_MODE = LINES;
+let LETTER_MODE = SCAVENGER;
+
+// DEBUG MODE
+let DEBUG_MODE = false;
+
+// WORD MODE
+let WORD_MODE = false;
+let baseWord = "WRITTE";
+let chosenWord = baseWord;
+let wordInput;
+const letterTime = 10000 // time till it changes to the next letter
+let wordIndex = 0;
+let letterStartTime = 0;
+let wordDone = false;
+
+let WORD_PHASE_START = 0;
+let WORD_PHASE_ALLIGN = 1;
+let WORD_PHASE_PLAYING = 2;
+let WORD_PHASE_END = 3;
+let WORD_PHASE = WORD_PHASE_START;
+
 
 // SCAVENGER SETTINGS
 const CONNECTOR_RADIUS = 25;
@@ -47,9 +72,13 @@ function preload() {
 }
 
 function setup() {
-    createCanvas(640*2, 480*2);
-    pg = createGraphics(640, 480);
+    cnv = createCanvas(1440, 1080);
+    pg = createGraphics(640 * LAYER_SCALE, 480 * LAYER_SCALE);
+    pg.pixelDensity(1);   // no extra retina doubling on the layers (saves memory)
     pg.strokeCap(ROUND);
+
+    wg = createGraphics(pg.width, pg.height);
+    wg.pixelDensity(1);
 
     video = createCapture(VIDEO);
     video.size(640, 480);
@@ -58,32 +87,71 @@ function setup() {
     // keep detecting hands in the video; gotHands is called with every new result
     bodyPose.detectStart(video, gotPoses);
     connections = bodyPose.getSkeleton();
+
+    wordInput = createInput(baseWord);
+    wordInput.attribute('maxlength', 6); // at most 6 characters can be typed (one minute if 10s per ch)
+    wordInput.style('text-transform', 'uppercase');
+    wordInput.changed(submitWord);                       // click outside / Enter after an edit
+    wordInput.elt.addEventListener('keydown', e => {     // Enter, even if nothing was edited
+        if (e.key === 'Enter') submitWord();
+    });
+    letterStartTime = millis();   // word timer starts now, not at page load
+
+    // container to HOLD canvas and Input FIELD
+    const holder = createDiv();
+    holder.style('position', 'relative');
+    cnv.parent(holder);
+    wordInput.parent(holder);
+
+    wordInput.size(250, 60);                       // width, height in px
+    wordInput.style('font-size', '40px');
+    wordInput.style('text-align', 'center');
+    wordInput.style('border', '2px solid #000');
+
+    wordInput.style('position', 'absolute');
+    wordInput.style('left', '10px');
+    wordInput.style('top', '10px');
+
 }
 
 function draw() {
-    background(240);
+    background(248);
     push();
+    drawingContext.globalAlpha = 0.2;            // 0 = invisible, 1 = fully opaque
+    drawingContext.filter = 'grayscale(100%)';
         translate(width, 0);
         scale(-1, 1);
-   image(video, 0, 0, width/3, height/3);
+    const w = width;
+    const h = w * video.height / video.width;   // 200 * 480/640 = 150
+    image(video, 0, 0, w, h);
     pop();
 
     //showConnections();
-    // showBodyPoints();
+    //showBodyPoints();
 
+    if (WORD_MODE) updateWord();
     pg.clear();   // the letter layer is redrawn every frame
 
     // if(frameCount % 320 == 0){
     //     letterCounter = (letterCounter + 1) % Object.keys(LETTERS).length;
     // }
 
-
+    pg.push();
+    pg.scale(LAYER_SCALE);   // keypoints are in 640x480 space; this maps them onto the bigger layer
     if (poses.length > 0) {
-        // drawLetter(poses[0], "E");
-        drawLetter(poses[0], Object.keys(LETTERS)[letterCounter]);
+        if (wordDone) {
+            showConnections();                       // word finished: show the body connections
+        } else {
+            const letter = currentLetter();
+            if (letter) drawLetter(poses[0], letter);   // only draw when a mode gives us a letter
+        }
     }
+    pg.pop();
 
-    image(pg, 0,0, 640*2, 480*2);
+    image(wg, 0,0, width, height); // platzierte Buchstaben
+    image(pg, 0,0, width, height); // live ebene (buchstaben)
+
+    print(DEBUG_MODE);
 }
 
 
@@ -108,7 +176,6 @@ function drawLetter(pose, letter) {
             if(LETTER_MODE == SCAVENGER){
                 drawScavenger(p1, p2);
             }
-
         }
     }
     if (LETTER_MODE == CURVED) { drawCurvedStrokes(pose, letter); return; }
@@ -231,9 +298,9 @@ function showConnections() {
             let pointB = pose.keypoints[pointBIndex];
             // Only draw a line if both points are confident enough
             if (pointA.confidence > 0.1 && pointB.confidence > 0.1) {
-                pg.stroke(255, 0, 0);
-                pg.strokeWeight(2);
-               // line(pointA.x, pointA.y, pointB.x, pointB.y);
+                pg.stroke(0, 255, 0,100);
+                pg.strokeWeight(1);
+               pg.line(pointA.x, pointA.y, pointB.x, pointB.y);
             }
         }
     }
@@ -253,23 +320,100 @@ function showBodyPoints() {
         }
     }
 }
-function keyPressed() {
-    if (keyCode === ENTER) { saveFrame(); return; }
 
-    // left / right arrow: previous / next letter mode (wraps around)
-    if (keyCode === LEFT_ARROW || keyCode === RIGHT_ARROW) {
-        const modeCount = Object.keys(SKELETONS).length;
-        const step = keyCode === RIGHT_ARROW ? 1 : -1;
-        LETTER_MODE = (LETTER_MODE + step + modeCount) % modeCount;
-        return;
-    }
+function updateWord(){
+    if (wordDone) {showConnections(); return;}
 
-    const k = key.toUpperCase();
-    if (LETTERS[k]) {                                  // only A–Z that exist in LETTERS
-        letterCounter = Object.keys(LETTERS).indexOf(k);
+    let currentTime = millis() - letterStartTime;
+    showLetterCountDown(currentTime);
+    if (currentTime < letterTime) return;   // time not up yet
+
+    wg.image(pg, 0, 0);                  // stamp the current letter (also the last one)
+
+    if (wordIndex >= chosenWord.length - 1) {
+        wordDone = true;                 // last letter placed: stop
     } else {
-        pg.clear();                                    // keep your old behaviour for other keys
+        wordIndex++;
+        letterStartTime = millis();
     }
+}
+function submitWord() {
+    // uppercase, keep only letters that have a skeleton
+    const cleaned = wordInput.value()
+        .toUpperCase()
+        .split('')
+        .filter(ch => LETTERS[ch]) // Filters ch that dont have a skeleton
+        .join(''); // joins them back together
+
+    if (cleaned.length === 0) return;   // nothing usable typed: keep the old word
+
+    chosenWord = cleaned;
+    resetWord();
+    WORD_MODE = true;
+}
+function currentLetter(){
+    if (WORD_MODE) return chosenWord[wordIndex].toUpperCase();              // word mode: letter of the word
+    if (letterCounter >= 0) return Object.keys(LETTERS)[letterCounter];     // debug-selected letter
+    return null;                                                            // nothing active: no letter
+}
+
+function showLetterCountDown(currentTime){
+    countDown = map(currentTime, 0, letterTime, 0, width);
+    print(countDown);
+    noStroke();
+
+    fill(240);
+    rect(0,0, width, 20);
+    fill(0,255,0);
+    rect(0,0, countDown, 20);
+}
+function resetWord(){
+    letterStartTime = millis();
+    wordIndex = 0;
+    wordDone = false;
+    wg.clear();
+}
+
+function bodyInScreen(pose) {
+    const m = 20;
+    const needed = [1, 15, 16];   // left eye, left ankle, right ankle
+
+    return needed.every(i => {
+        const p = pose.keypoints[i];
+        return p.confidence > 0.1 &&
+            p.x >= m && p.x <= video.width  - m &&
+            p.y >= m && p.y <= video.height - m;
+    });
+}
+
+function keyPressed() {
+
+    if (keyCode === SHIFT) { DEBUG_MODE = !DEBUG_MODE; return;}
+
+    if(keyCode === 32) { WORD_MODE = true;  resetWord(); return;} // SPACE
+
+    if(DEBUG_MODE){
+        // left / right arrow: previous / next letter mode (wraps around)
+        if (keyCode === LEFT_ARROW || keyCode === RIGHT_ARROW) {
+            const modeCount = Object.keys(SKELETONS).length;
+            const step = keyCode === RIGHT_ARROW ? 1 : -1;
+            LETTER_MODE = (LETTER_MODE + step + modeCount) % modeCount;
+            return;
+        }
+
+        if(keyCode === 32) { WORD_MODE = true;  resetWord(); return;} // SPACE
+        if (key === 's') { saveFrame(); return; }
+
+        if (WORD_MODE) return; // This need to be ONLY in front of the letterselection to not overwritte
+
+        const k = key.toUpperCase();
+        if (LETTERS[k]) {                                // only A–Z that exist in LETTERS
+            letterCounter = Object.keys(LETTERS).indexOf(k);
+        } else {
+            pg.clear();                                    // keep your old behaviour for other keys
+        }
+    }
+
 }
 function gotPoses(results) {
     // Save the output to the poses variable
