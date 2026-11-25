@@ -26,7 +26,11 @@ const LETTERS = {
     W: [[9, 15], [15, 0], [0, 16], [16,10]],
     X: [[9, 11], [11, 14],[14, 16],[10, 12],[12, 13],[13, 15]],
     Y: [[7, 12], [8, 12], [12, 16]],
-    Z: [[9, 10], [10, 15], [15, 16]]
+    Z: [[9, 10], [10, 15], [15, 16]],
+    // not a letter: the plain body lines, shown in the start phase to preview the current style
+    BODY: [[5, 6], [5, 7], [7, 9], [6, 8], [8, 10],      // shoulders and arms
+           [5, 11], [6, 12], [11, 12],                   // torso
+           [11, 13], [13, 15], [12, 14], [14, 16]]       // legs
 };
 
 const SKELETON_SCAVENGER = {

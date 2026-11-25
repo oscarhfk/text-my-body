@@ -19,14 +19,49 @@
         background: #ffffff;       /* match your background(240) so the edges blend in */
     }
 
+    #holder {
+        position: relative;   /* for the absolutely positioned input */
+        flex: 0 0 auto;       /* only as wide as the canvas */
+    }
+
+    #panel {
+        flex: 1;              /* takes all the width the canvas leaves */
+        min-width: 0;
+        display: flex;
+        flex-direction: row;
+        justify-content: left;   /* buttons sit at the bottom */
+        align-items: flex-end;     /* ...and to the left */
+        gap: 6px;
+        padding: 12px;
+        background: #FFFFFF;
+    }
+
     canvas {
         display: block;
         height: min(100vh, 75vw) !important;
         width: auto !important;
         aspect-ratio: 4 / 3;
     }
+    input::placeholder {
+        color: #ffffff;
+        font-size: 80px;
+    }
+
+    .btn {
+        font-size: 18px;
+        padding: 8px 16px;
+        border: 2px solid #000;
+        background: #fff;
+        cursor: pointer;
+    }
+    .btn:hover {
+        background: #000;
+        color: #fff;
+    }
 
 </style>
+    <div id="holder"></div>   <!-- canvas + input get placed in here by sketch.js -->
+    <div id="panel"></div>    <!-- buttons will go here -->
     <script src= "nodeConnector.js"></script>
     <script src= "skeletons.js"></script>
     <script src= "sketch.js"></script>
