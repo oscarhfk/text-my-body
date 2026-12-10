@@ -312,12 +312,12 @@ function saveFrame() {
     cam.translate(width, 0);
     cam.scale(-1, 1);
     cam.image(video, 0, 0, width, height);
-    save(cam, `camera_${stamp}.png`);
+   // save(cam, `camera_${stamp}.png`);
     cam.remove();
 
     save(pg, `letter_${stamp}.png`);
     //save(wg, `word_${stamp}.png`);
-    //saveCanvas(`canvas_${stamp}`, 'png');
+    saveCanvas(`canvas_${stamp}`, 'png');
 }
 
 // -––––––––––––––––– WORD MODE –––––––––––––––––––––––––––
